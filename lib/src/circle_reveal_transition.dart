@@ -1,9 +1,10 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter, lerpDouble;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'reveal_blur.dart';
 import 'reveal_origin.dart';
 import 'reveal_style.dart';
 
@@ -143,15 +144,36 @@ class _CircleRevealTransitionState extends State<CircleRevealTransition> {
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
       return FadeTransition(opacity: widget.animation, child: widget.child);
     }
+    final style = widget.style;
+    var child = widget.child;
+    var wrapped = true;
+    if (style.entrance == RevealEntrance.zoom ||
+        style.entrance == RevealEntrance.slide) {
+      // Moved and scaled as a picture, not drawn again on every frame
+      child = HoldAsPicture(driver: widget.animation, child: child);
+    } else if (style.entrance == RevealEntrance.blur &&
+        style.entranceBlur > 0) {
+      child = BlurIn(
+        animation: _content ?? _circle,
+        driver: widget.animation,
+        sigma: style.entranceBlur,
+        // A full page keeps its edges, a dialog blurs out into the barrier
+        decal: widget.fitToContent,
+        child: child,
+      );
+    } else {
+      wrapped = false;
+    }
     return _Reveal(
       animation: widget.animation,
       circle: _circle,
       content: _content,
       origin: widget.origin,
-      style: widget.style,
+      style: style,
       fitToContent: widget.fitToContent,
       absorbOutside: widget.absorbOutside,
-      child: widget.child,
+      wrapped: wrapped,
+      child: child,
     );
   }
 }
@@ -165,6 +187,7 @@ class _Reveal extends SingleChildRenderObjectWidget {
     required this.style,
     required this.fitToContent,
     required this.absorbOutside,
+    required this.wrapped,
     super.child,
   });
 
@@ -176,6 +199,10 @@ class _Reveal extends SingleChildRenderObjectWidget {
   final bool fitToContent;
   final bool absorbOutside;
 
+  /// Whether the child is one of this file's own wrappers around the real
+  /// content.
+  final bool wrapped;
+
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderReveal(
     animation: animation,
@@ -185,7 +212,7 @@ class _Reveal extends SingleChildRenderObjectWidget {
     style: style,
     fitToContent: fitToContent,
     absorbOutside: absorbOutside,
-  );
+  )..wrapped = wrapped;
 
   @override
   void updateRenderObject(BuildContext context, _RenderReveal renderObject) {
@@ -196,7 +223,8 @@ class _Reveal extends SingleChildRenderObjectWidget {
       ..origin = origin
       ..style = style
       ..fitToContent = fitToContent
-      ..absorbOutside = absorbOutside;
+      ..absorbOutside = absorbOutside
+      ..wrapped = wrapped;
   }
 }
 
@@ -207,6 +235,7 @@ class _Frame {
     required this.center,
     required this.radius,
     required this.shape,
+    required this.path,
     required this.outline,
     required this.transform,
     required this.fillColor,
@@ -214,7 +243,6 @@ class _Frame {
     required this.visible,
     required this.covers,
     required this.opacity,
-    required this.blur,
     required this.edgeFade,
   });
 
@@ -225,6 +253,11 @@ class _Frame {
   /// What the content is clipped to: the circle, or the origin's shape on
   /// its way to becoming one. A circle is a rounded rectangle too.
   final RRect shape;
+
+  /// The clip when the origin has a shape of its own that a rounded
+  /// rectangle can't draw: that shape with the circle growing out of it.
+  /// Null once the circle has swallowed it.
+  final Path? path;
 
   /// [shape] cut to the content's own shape, when fitting to content.
   final Path? outline;
@@ -249,9 +282,6 @@ class _Frame {
 
   /// Of the content, 0 to 1.
   final double opacity;
-
-  /// Of the content, in logical pixels.
-  final double blur;
 
   /// How much of the shadow and the edge ring to draw, 0 to 1. They fade
   /// out near both ends, so they never linger on the origin or the content.
@@ -325,11 +355,18 @@ class _RenderReveal extends RenderProxyBox {
   bool _absorbOutside;
   set absorbOutside(bool value) => _absorbOutside = value;
 
+  bool _wrapped = false;
+  set wrapped(bool value) {
+    if (value == _wrapped) return;
+    _wrapped = value;
+    markNeedsPaint();
+  }
+
   _Frame? _frame;
 
   final _clipLayer = LayerHandle<ClipRRectLayer>();
+  final _clipPathLayer = LayerHandle<ClipPathLayer>();
   final _opacityLayer = LayerHandle<OpacityLayer>();
-  final _blurLayer = LayerHandle<ImageFilterLayer>();
   final _transformLayer = LayerHandle<TransformLayer>();
 
   bool get _revealing => _animation.status != AnimationStatus.completed;
@@ -383,15 +420,14 @@ class _RenderReveal extends RenderProxyBox {
     super.dispose();
   }
 
-  // Fading and blurring the content need layers of their own
+  // Fading the content needs a layer of its own
   @override
   bool get alwaysNeedsCompositing =>
       child != null &&
       _revealing &&
       ((_style.color != null && _fitToContent) ||
           (_style.color == null && _style.entrance == RevealEntrance.fade) ||
-          _fadingOnOrigin ||
-          _style.entrance == RevealEntrance.blur);
+          _fadingOnOrigin);
 
   // ---------------------------------------------------------------- geometry
 
@@ -439,7 +475,9 @@ class _RenderReveal extends RenderProxyBox {
         only = child;
         count++;
       });
-      if (count != 1 || !_onlyLaysOut(node)) {
+      // Some entrances wrap the content in a box of their own
+      final wrapper = node == top && _wrapped && count == 1;
+      if (count != 1 || !(wrapper || _onlyLaysOut(node))) {
         return MatrixUtils.transformRect(
           node.getTransformTo(top),
           Offset.zero & node.size,
@@ -507,7 +545,6 @@ class _RenderReveal extends RenderProxyBox {
     // The content's own entrance, on top of the circle
     var scale = 1.0;
     var slide = Offset.zero;
-    var blur = 0.0;
     // A page comes in under a veil instead of fading itself, see [_Frame]
     final veiled = colorFirst && !_fitToContent;
     var opacity = colorFirst ? shown : 1.0;
@@ -521,7 +558,8 @@ class _RenderReveal extends RenderProxyBox {
       case RevealEntrance.slide:
         slide = style.entranceOffset * (1 - shown);
       case RevealEntrance.blur:
-        blur = style.entranceBlur * (1 - shown);
+        // Done by a wrapper around the content, see [BlurIn]
+        break;
     }
 
     if (veiled) opacity = 1.0;
@@ -536,8 +574,40 @@ class _RenderReveal extends RenderProxyBox {
         ..multiply(transform ?? Matrix4.identity());
     }
 
+    final shaped = style.start == RevealStart.shape && !origin.isEmpty;
+    final custom = shaped
+        ? style.originShape?.getOuterPath(Offset.zero & origin.size) ??
+              _origin.measureOutline()
+        : null;
     final RRect shape;
-    if (style.start == RevealStart.shape && !origin.isEmpty) {
+    Path? path;
+    if (custom != null) {
+      // A shape of its own: it grows a little while a circle grows out of
+      // its middle and swallows it, about a third of the way in. From there
+      // on it is a plain circle, which is much cheaper to clip to.
+      final reach = origin.size.bottomRight(Offset.zero).distance / 2;
+      final grown = lerpDouble(1, math.max(0.8 * endRadius / reach, 1), t)!;
+      final r = math.max(endRadius * t, 0.0);
+      shape = RRect.fromRectAndRadius(
+        Rect.fromCircle(center: center, radius: r),
+        Radius.circular(r),
+      );
+      if (r < reach * grown) {
+        final place = Matrix4.translationValues(center.dx, center.dy, 0)
+          ..multiply(Matrix4.diagonal3Values(grown, grown, 1))
+          ..multiply(
+            Matrix4.translationValues(-origin.width / 2, -origin.height / 2, 0),
+          );
+        final moved = custom.transform(place.storage);
+        path = r > 0
+            ? Path.combine(
+                PathOperation.union,
+                moved,
+                Path()..addOval(shape.outerRect),
+              )
+            : moved;
+      }
+    } else if (shaped) {
       // The origin's own rounded rectangle, growing and rounding off until
       // it is the circle
       final width = lerpDouble(origin.width, endRadius * 2, t)!;
@@ -571,7 +641,7 @@ class _RenderReveal extends RenderProxyBox {
     final outline = _fitToContent
         ? Path.combine(
             PathOperation.intersect,
-            Path()..addRRect(shape),
+            path ?? (Path()..addRRect(shape)),
             Path()..addRRect(
               RRect.fromRectAndRadius(
                 content.shift(shift),
@@ -615,6 +685,7 @@ class _RenderReveal extends RenderProxyBox {
       center: center,
       radius: radius,
       shape: shape,
+      path: path,
       outline: outline,
       transform: transform,
       fillColor: fillColor,
@@ -622,7 +693,6 @@ class _RenderReveal extends RenderProxyBox {
       visible: !(colorFirst && shown <= 0) && opacity > 0,
       covers: covers,
       opacity: opacity.clamp(0.0, 1.0),
-      blur: math.max(blur, 0),
       edgeFade: math.min(t / 0.15, (1 - t) / 0.25).clamp(0.0, 1.0),
     );
   }
@@ -631,8 +701,8 @@ class _RenderReveal extends RenderProxyBox {
 
   void _dropLayers() {
     _clipLayer.layer = null;
+    _clipPathLayer.layer = null;
     _opacityLayer.layer = null;
-    _blurLayer.layer = null;
     _transformLayer.layer = null;
   }
 
@@ -656,6 +726,7 @@ class _RenderReveal extends RenderProxyBox {
     final bounds = offset & size;
     final shape = frame.shape.shift(offset);
     final outline = frame.outline?.shift(offset);
+    final path = frame.path?.shift(offset);
 
     // Rectangles and rounded rectangles are far cheaper to draw and to clip
     // to than a path, which matters once the circle is as big as the screen
@@ -664,9 +735,8 @@ class _RenderReveal extends RenderProxyBox {
         context.canvas.drawPath(outline, paint);
       } else if (frame.covers) {
         context.canvas.drawRect(bounds, paint);
-      } else if (shape.width == shape.height &&
-          shape.tlRadiusX * 2 >= shape.width) {
-        context.canvas.drawCircle(shape.center, shape.width / 2, paint);
+      } else if (path != null) {
+        context.canvas.drawPath(path, paint);
       } else {
         context.canvas.drawRRect(shape, paint);
       }
@@ -675,29 +745,77 @@ class _RenderReveal extends RenderProxyBox {
     final elevation = style.elevation * frame.edgeFade;
     if (elevation > 0 && !frame.covers) {
       context.canvas.drawShadow(
-        outline ?? (Path()..addRRect(shape)),
+        outline ?? path ?? (Path()..addRRect(shape)),
         style.shadowColor,
         elevation,
         false,
       );
     }
-    // Once the circle covers everything and the page is showing in its own
-    // place, the page is its own background. Every full screen layer left out is a few
+    // Once the circle covers everything and the page is showing, the page
+    // is its own background and the fill is only wanted where the page is
+    // not: nowhere when it is in its own place, a border around it while
+    // it zooms or slides in. Every full screen layer left out is a few
     // milliseconds back on a low end phone.
     final fillColor = frame.fillColor;
-    final pageCovers =
-        frame.covers &&
-        frame.visible &&
-        outline == null &&
-        frame.transform == null;
-    if (fillColor != null && fillColor.a > 0 && !pageCovers) {
-      drawShape(Paint()..color = fillColor);
+    if (fillColor != null && fillColor.a > 0) {
+      final paint = Paint()..color = fillColor;
+      final moved = frame.transform;
+      if (!(frame.covers && frame.visible && outline == null)) {
+        drawShape(paint);
+      } else if (moved != null) {
+        // A little under the page's edge, so no seam shows
+        final page = MatrixUtils.transformRect(
+          moved,
+          Offset.zero & size,
+        ).shift(offset).deflate(1).intersect(bounds);
+        if (page.width > 0 && page.height > 0) {
+          // Four plain strips. One shape with a hole in it is a path to the
+          // GPU and costs more than it saves.
+          final canvas = context.canvas;
+          canvas.drawRect(
+            Rect.fromLTRB(bounds.left, bounds.top, bounds.right, page.top),
+            paint,
+          );
+          canvas.drawRect(
+            Rect.fromLTRB(
+              bounds.left,
+              page.bottom,
+              bounds.right,
+              bounds.bottom,
+            ),
+            paint,
+          );
+          canvas.drawRect(
+            Rect.fromLTRB(bounds.left, page.top, page.left, page.bottom),
+            paint,
+          );
+          canvas.drawRect(
+            Rect.fromLTRB(page.right, page.top, bounds.right, page.bottom),
+            paint,
+          );
+        } else {
+          context.canvas.drawRect(bounds, paint);
+        }
+      }
     }
 
+    final clipPath = frame.path;
     if (frame.visible && frame.covers) {
       _clipLayer.layer = null;
+      _clipPathLayer.layer = null;
       _paintContent(context, offset, child, frame);
+    } else if (frame.visible && clipPath != null) {
+      _clipLayer.layer = null;
+      _clipPathLayer.layer = context.pushClipPath(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        clipPath,
+        (context, offset) => _paintContent(context, offset, child, frame),
+        oldLayer: _clipPathLayer.layer,
+      );
     } else if (frame.visible) {
+      _clipPathLayer.layer = null;
       _clipLayer.layer = context.pushClipRRect(
         needsCompositing,
         offset,
@@ -751,30 +869,14 @@ class _RenderReveal extends RenderProxyBox {
       }
     }
 
-    void paintBlurred(PaintingContext context, Offset offset) {
-      if (frame.blur <= 0) {
-        _blurLayer.layer = null;
-        paintMoved(context, offset);
-        return;
-      }
-      final layer = _blurLayer.layer ??= ImageFilterLayer();
-      layer.imageFilter = ImageFilter.blur(
-        sigmaX: frame.blur,
-        sigmaY: frame.blur,
-        // A full page keeps its edges, a dialog blurs out into the barrier
-        tileMode: _fitToContent ? TileMode.decal : TileMode.clamp,
-      );
-      context.pushLayer(layer, paintMoved, offset);
-    }
-
     if (frame.opacity >= 1) {
       _opacityLayer.layer = null;
-      paintBlurred(context, offset);
+      paintMoved(context, offset);
     } else {
       _opacityLayer.layer = context.pushOpacity(
         offset,
         (frame.opacity * 255).round(),
-        paintBlurred,
+        paintMoved,
         oldLayer: _opacityLayer.layer,
       );
     }
@@ -785,7 +887,10 @@ class _RenderReveal extends RenderProxyBox {
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     final frame = _revealing ? _frame : null;
-    if (frame != null && (!frame.visible || !frame.shape.contains(position))) {
+    if (frame != null &&
+        (!frame.visible ||
+            !(frame.path?.contains(position) ??
+                frame.shape.contains(position)))) {
       if (_absorbOutside && size.contains(position)) {
         result.add(BoxHitTestEntry(this, position));
         return true;

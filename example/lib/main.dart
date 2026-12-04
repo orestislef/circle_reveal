@@ -329,6 +329,7 @@ class MapTab extends StatelessWidget {
                     subtitle: place.about,
                     icon: place.icon,
                     color: place.color,
+                    heroTag: _heroTags.value ? place.name : null,
                   ),
                   child: _Pin(place: place),
                 ),
@@ -366,7 +367,18 @@ class _Pin extends StatelessWidget {
           BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 2)),
         ],
       ),
-      child: Icon(place.icon, color: Colors.white, size: 24),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _heroTags,
+        builder: (context, hero, _) => hero
+            ? Padding(
+                padding: const EdgeInsets.all(8),
+                child: Hero(
+                  tag: place.name,
+                  child: _Badge(icon: place.icon, color: place.color),
+                ),
+              )
+            : Icon(place.icon, color: Colors.white, size: 24),
+      ),
     );
   }
 }
@@ -415,13 +427,30 @@ class OptionsTab extends StatelessWidget {
             child: _Dot(Icons.blur_on, color),
           ),
         ),
+        _Row(
+          title: 'Bottom sheet',
+          subtitle: 'CircleReveal.sheet',
+          leading: (color) => CircleReveal<void>.sheet(
+            style: RevealStyle.dialog(color: Colors.white, originColor: color),
+            builder: (context) => const _DemoSheet(),
+            child: _Dot(Icons.vertical_align_bottom, color),
+          ),
+        ),
+        _Row(
+          title: 'Menu',
+          subtitle: 'CircleReveal.menu, opens next to the avatar',
+          leading: (color) => CircleReveal<String>.menu(
+            builder: (context) => const _DemoMenu(),
+            child: _Dot(Icons.more_horiz, color),
+          ),
+        ),
         const _Header('Pages'),
         _Row(
           title: 'See-through',
           subtitle: 'The page shows inside the circle',
           leading: (color) => CircleReveal<void>(
-            builder: (context) => _page('See-through', color),
-            child: _Dot(Icons.visibility, color),
+            builder: (context) => _page('See-through', color, Icons.visibility),
+            child: _Dot(Icons.visibility, color, heroTag: 'See-through'),
           ),
         ),
         _Row(
@@ -433,8 +462,9 @@ class OptionsTab extends StatelessWidget {
               edgeColor: _peach,
               edgeWidth: 4,
             ),
-            builder: (context) => _page('Ring and shadow', color),
-            child: _Dot(Icons.trip_origin, color),
+            builder: (context) =>
+                _page('Ring and shadow', color, Icons.trip_origin),
+            child: _Dot(Icons.trip_origin, color, heroTag: 'Ring and shadow'),
           ),
         ),
         _Row(
@@ -442,8 +472,8 @@ class OptionsTab extends StatelessWidget {
           subtitle: 'behindScale, the screen behind moves too',
           leading: (color) => CircleReveal<void>(
             style: const RevealStyle(behindScale: 1.25),
-            builder: (context) => _page('Zoom into it', color),
-            child: _Dot(Icons.zoom_in, color),
+            builder: (context) => _page('Zoom into it', color, Icons.zoom_in),
+            child: _Dot(Icons.zoom_in, color, heroTag: 'Zoom into it'),
           ),
         ),
         _Row(
@@ -456,8 +486,8 @@ class OptionsTab extends StatelessWidget {
               entrance: RevealEntrance.zoom,
               entranceScale: 0.6,
             ),
-            builder: (context) => _page('Fly', color),
-            child: _Dot(Icons.flight_takeoff, color),
+            builder: (context) => _page('Fly', color, Icons.flight_takeoff),
+            child: _Dot(Icons.flight_takeoff, color, heroTag: 'Fly'),
           ),
         ),
         _Row(
@@ -471,8 +501,39 @@ class OptionsTab extends StatelessWidget {
               duration: const Duration(milliseconds: 900),
               entrance: RevealEntrance.zoom,
             ),
-            builder: (context) => _page('Bouncy', color),
-            child: _Dot(Icons.sports_basketball, color),
+            builder: (context) =>
+                _page('Bouncy', color, Icons.sports_basketball),
+            child: _Dot(Icons.sports_basketball, color, heroTag: 'Bouncy'),
+          ),
+        ),
+        _Row(
+          title: 'Any shape',
+          subtitle: 'A star opens as a star',
+          leading: (color) => CircleReveal<void>(
+            style: RevealStyle(color: color),
+            builder: (context) => _page('Any shape', color),
+            child: SizedBox.square(
+              dimension: 52,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: color,
+                  shape: const StarBorder(
+                    points: 5,
+                    innerRadiusRatio: 0.5,
+                    pointRounding: 0.3,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        _Row(
+          title: 'Swipe back',
+          subtitle: 'RevealBackGesture.always, drag from the left edge',
+          leading: (color) => CircleReveal<void>(
+            backGesture: RevealBackGesture.always,
+            builder: (context) => _page('Swipe back', color),
+            child: _Dot(Icons.swipe_right, color),
           ),
         ),
         const _Header('From code'),
@@ -494,11 +555,16 @@ class OptionsTab extends StatelessWidget {
     );
   }
 
-  static Widget _page(String title, Color color) => DetailScreen(
+  static Widget _page(
+    String title,
+    Color color, [
+    IconData icon = Icons.auto_awesome,
+  ]) => DetailScreen(
     title: title,
     subtitle: 'Go back and the circle closes into where it came from.',
-    icon: Icons.auto_awesome,
+    icon: icon,
     color: color,
+    heroTag: _heroTags.value && icon != Icons.auto_awesome ? title : null,
   );
 }
 
@@ -574,18 +640,94 @@ class _Row extends StatelessWidget {
 }
 
 class _Dot extends StatelessWidget {
-  const _Dot(this.icon, this.color);
+  const _Dot(this.icon, this.color, {this.heroTag});
 
   final IconData icon;
   final Color color;
 
+  /// Set on the rows that open a page, for the Hero switch.
+  final Object? heroTag;
+
   @override
   Widget build(BuildContext context) {
+    final heroTag = this.heroTag;
     return CircleAvatar(
       radius: 26,
       backgroundColor: color,
       foregroundColor: Colors.white,
-      child: Icon(icon),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _heroTags,
+        builder: (context, hero, _) => hero && heroTag != null
+            ? Padding(
+                padding: const EdgeInsets.all(9),
+                child: Hero(
+                  tag: heroTag,
+                  child: _Badge(icon: icon, color: color),
+                ),
+              )
+            : Icon(icon),
+      ),
+    );
+  }
+}
+
+class _DemoSheet extends StatelessWidget {
+  const _DemoSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (icon, text) in const [
+                (Icons.share, 'Share'),
+                (Icons.link, 'Copy link'),
+                (Icons.bookmark_add, 'Save for later'),
+              ])
+                ListTile(
+                  leading: Icon(icon),
+                  title: Text(text),
+                  onTap: () => Navigator.pop(context),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DemoMenu extends StatelessWidget {
+  const _DemoMenu();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      elevation: 6,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 200,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final text in const ['Edit', 'Duplicate', 'Delete'])
+              ListTile(
+                title: Text(text),
+                onTap: () => Navigator.pop(context, text),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

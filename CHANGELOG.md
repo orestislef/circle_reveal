@@ -1,3 +1,15 @@
+## 0.2.0
+
+* Back gestures. Android's predictive back moves the circle with the finger, and pages swipe back from the edge on iOS and macOS. `RevealBackGesture` picks which ones are on
+* `CircleReveal.sheet` and `CircleReveal.menu`, with `showCircleRevealSheet`, `showCircleRevealMenu` and `RevealPlacement` on the dialog route
+* `CircleRevealPage`, a `Page` for `Navigator.pages` and go_router
+* Any shape as the start: a `StarBorder`, a bevel or any `ShapeBorder` is read off the widget, or set with `RevealStyle.originShape`
+* `barrierBlur` now blurs a picture of what is behind once and fades it in. That was most of the dropped frames on a low end phone. `RevealBlurMode.live` brings the old backdrop blur back
+* `RevealEntrance.blur`, `zoom` and `slide` hold the page as a picture while they run, and nothing the size of the screen is drawn twice any more
+* `RevealStyle.menu()`
+* The example runs on Windows, macOS and Linux too
+* More tests: right-to-left, tablets, foldables, an open keyboard, nested navigators, and pictures of single frames
+
 ## 0.1.0
 
 * Initial release

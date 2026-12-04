@@ -41,3 +41,6 @@ example/.flutter-plugins-dependencies
 
 # Local editor settings
 .vscode/
+
+# Pictures a failed golden test leaves behind
+test/failures/

@@ -27,6 +27,18 @@ enum RevealStart {
   shape,
 }
 
+/// How [RevealStyle.barrierBlur] blurs what is behind.
+enum RevealBlurMode {
+  /// What is behind is drawn into an image once, blurred once, and that
+  /// image fades in. Smooth on any phone. What is behind does not update
+  /// under the blur while the page or dialog is open. The default.
+  snapshot,
+
+  /// A real backdrop blur on every frame. Follows whatever moves behind it,
+  /// a video or a map, and costs a lot more on low end phones.
+  live,
+}
+
 /// How the content itself comes in, on top of the circle.
 ///
 /// With a solid [RevealStyle.color] the content always fades in after the
@@ -74,6 +86,7 @@ class RevealStyle {
     this.originColor,
     this.start = RevealStart.shape,
     this.originRadius,
+    this.originShape,
     this.entrance = RevealEntrance.none,
     this.entranceScale = 0.92,
     this.entranceOffset = const Offset(0, 48),
@@ -85,6 +98,7 @@ class RevealStyle {
     this.edgeWidth = 2,
     this.barrierColor,
     this.barrierBlur = 0,
+    this.barrierBlurMode = RevealBlurMode.snapshot,
     this.behindScale = 1,
   });
 
@@ -100,6 +114,7 @@ class RevealStyle {
     this.originColor,
     this.start = RevealStart.shape,
     this.originRadius,
+    this.originShape,
     this.entrance = RevealEntrance.zoom,
     this.entranceScale = 0.7,
     this.entranceOffset = const Offset(0, 48),
@@ -111,6 +126,35 @@ class RevealStyle {
     this.edgeWidth = 2,
     this.barrierColor = const Color(0x8A000000),
     this.barrierBlur = 0,
+    this.barrierBlurMode = RevealBlurMode.snapshot,
+    this.behindScale = 1,
+  });
+
+  /// The style for menus: a panel next to the origin that the circle opens
+  /// quickly, with nothing dimmed behind it.
+  const RevealStyle.menu({
+    this.duration = const Duration(milliseconds: 320),
+    this.reverseDuration = const Duration(milliseconds: 220),
+    this.curve = Curves.easeOutCubic,
+    this.reverseCurve = Curves.easeInCubic,
+    this.motion = RevealMotion.expand,
+    this.color,
+    this.originColor,
+    this.start = RevealStart.shape,
+    this.originRadius,
+    this.originShape,
+    this.entrance = RevealEntrance.none,
+    this.entranceScale = 0.92,
+    this.entranceOffset = const Offset(0, 48),
+    this.entranceBlur = 12,
+    this.cornerRadius = 12,
+    this.elevation = 0,
+    this.shadowColor = const Color(0xFF000000),
+    this.edgeColor,
+    this.edgeWidth = 2,
+    this.barrierColor,
+    this.barrierBlur = 0,
+    this.barrierBlurMode = RevealBlurMode.snapshot,
     this.behindScale = 1,
   });
 
@@ -145,6 +189,13 @@ class RevealStyle {
   /// Corner radius of the origin widget for [RevealStart.shape]. Null reads
   /// it from the widget, and uses square corners when it can't tell.
   final double? originRadius;
+
+  /// The origin widget's shape for [RevealStart.shape], when it is not a
+  /// rounded rectangle: a `StarBorder`, a `BeveledRectangleBorder`, your own
+  /// [ShapeBorder]. The reveal starts as this shape and a circle grows out
+  /// of it. Null reads it from the widget when it is clipped or decorated
+  /// with one.
+  final ShapeBorder? originShape;
 
   /// How the content comes in, on top of the circle.
   final RevealEntrance entrance;
@@ -190,6 +241,9 @@ class RevealStyle {
   /// other route that accepts a delegated transition.
   final double behindScale;
 
+  /// How [barrierBlur] is done, see [RevealBlurMode].
+  final RevealBlurMode barrierBlurMode;
+
   /// A copy with the given fields replaced.
   RevealStyle copyWith({
     Duration? duration,
@@ -201,6 +255,7 @@ class RevealStyle {
     Color? originColor,
     RevealStart? start,
     double? originRadius,
+    ShapeBorder? originShape,
     RevealEntrance? entrance,
     double? entranceScale,
     Offset? entranceOffset,
@@ -213,6 +268,7 @@ class RevealStyle {
     Color? barrierColor,
     double? barrierBlur,
     double? behindScale,
+    RevealBlurMode? barrierBlurMode,
   }) {
     return RevealStyle(
       duration: duration ?? this.duration,
@@ -224,6 +280,7 @@ class RevealStyle {
       originColor: originColor ?? this.originColor,
       start: start ?? this.start,
       originRadius: originRadius ?? this.originRadius,
+      originShape: originShape ?? this.originShape,
       entrance: entrance ?? this.entrance,
       entranceScale: entranceScale ?? this.entranceScale,
       entranceOffset: entranceOffset ?? this.entranceOffset,
@@ -236,6 +293,7 @@ class RevealStyle {
       barrierColor: barrierColor ?? this.barrierColor,
       barrierBlur: barrierBlur ?? this.barrierBlur,
       behindScale: behindScale ?? this.behindScale,
+      barrierBlurMode: barrierBlurMode ?? this.barrierBlurMode,
     );
   }
 
@@ -251,6 +309,7 @@ class RevealStyle {
         other.originColor == originColor &&
         other.start == start &&
         other.originRadius == originRadius &&
+        other.originShape == originShape &&
         other.entrance == entrance &&
         other.entranceScale == entranceScale &&
         other.entranceOffset == entranceOffset &&
@@ -262,7 +321,8 @@ class RevealStyle {
         other.edgeWidth == edgeWidth &&
         other.barrierColor == barrierColor &&
         other.barrierBlur == barrierBlur &&
-        other.behindScale == behindScale;
+        other.behindScale == behindScale &&
+        other.barrierBlurMode == barrierBlurMode;
   }
 
   @override
@@ -276,6 +336,7 @@ class RevealStyle {
     originColor,
     start,
     originRadius,
+    originShape,
     entrance,
     entranceScale,
     entranceOffset,
@@ -288,5 +349,6 @@ class RevealStyle {
     barrierColor,
     barrierBlur,
     behindScale,
+    barrierBlurMode,
   ]);
 }

@@ -44,3 +44,6 @@ example/.flutter-plugins-dependencies
 
 # Only for the README on GitHub, too big for the package
 screenshots/demo.webp
+
+# Pictures a failed golden test leaves behind
+test/failures/

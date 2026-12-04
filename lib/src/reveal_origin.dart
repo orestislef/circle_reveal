@@ -42,6 +42,12 @@ abstract class RevealOrigin {
   /// The corner radius of the origin widget, for `RevealStart.shape`. Null
   /// when it is not a widget or its shape can't be told.
   double? measureCornerRadius() => null;
+
+  /// The outline of the origin widget when it is not a rounded rectangle (a
+  /// star, a bevel, a custom clip), for `RevealStart.shape`. In the widget's
+  /// own coordinates, its top left corner at zero. Null when it is a plain
+  /// or rounded box, or not a widget.
+  Path? measureOutline() => null;
 }
 
 /// Global rect of the render box behind [context], or of the point [at]
@@ -133,6 +139,78 @@ double? _cornerRadiusOf(BuildContext? context) {
   return null;
 }
 
+/// Outline of the first thing below [context] that has a shape which is not
+/// a rounded rectangle, in the coordinates of [context]'s box. Null when the
+/// first shape found is a plain or rounded one, or nothing has a shape.
+Path? _outlineOf(BuildContext? context) {
+  if (context == null || !context.mounted) return null;
+  final RenderObject? top;
+  try {
+    top = context.findRenderObject();
+  } on FlutterError {
+    return null;
+  }
+  if (top is! RenderBox) return null;
+  final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
+  RenderObject? node = top;
+  for (var depth = 0; depth < 24 && node is RenderBox; depth++) {
+    if (!node.hasSize) return null;
+    final box = node;
+    final area = Offset.zero & box.size;
+    bool rounded(ShapeBorder border) =>
+        border is CircleBorder ||
+        border is StadiumBorder ||
+        border is RoundedRectangleBorder ||
+        border is ContinuousRectangleBorder;
+
+    Path? found;
+    var plain = false;
+    Path? fromClipper(CustomClipper<Path>? clipper) {
+      if (clipper is ShapeBorderClipper) {
+        if (rounded(clipper.shape)) {
+          plain = true;
+          return null;
+        }
+        return clipper.shape.getOuterPath(area, textDirection: direction);
+      }
+      return clipper?.getClip(box.size);
+    }
+
+    if (box is RenderDecoratedBox) {
+      final decoration = box.decoration;
+      if (decoration is ShapeDecoration && !rounded(decoration.shape)) {
+        found = decoration.shape.getOuterPath(area, textDirection: direction);
+      } else {
+        plain = true;
+      }
+    } else if (box is RenderPhysicalShape) {
+      found = fromClipper(box.clipper);
+    } else if (box is RenderClipPath) {
+      found = fromClipper(box.clipper);
+    } else if (box is RenderClipRRect ||
+        box is RenderClipOval ||
+        box is RenderPhysicalModel) {
+      plain = true;
+    }
+    if (plain) return null;
+    if (found != null) {
+      return box == top
+          ? found
+          : found.transform(box.getTransformTo(top).storage);
+    }
+
+    RenderObject? only;
+    var count = 0;
+    box.visitChildren((child) {
+      only = child;
+      count++;
+    });
+    if (count != 1) return null;
+    node = only;
+  }
+  return null;
+}
+
 class _ContextOrigin extends RevealOrigin {
   _ContextOrigin(this.context, {this.at}) {
     _last = _measureContext(context, at);
@@ -149,7 +227,12 @@ class _ContextOrigin extends RevealOrigin {
   double? measureCornerRadius() =>
       _radius = (at == null ? _cornerRadiusOf(context) : null) ?? _radius;
 
+  @override
+  Path? measureOutline() =>
+      _outline = (at == null ? _outlineOf(context) : null) ?? _outline;
+
   double? _radius;
+  Path? _outline;
 }
 
 class _KeyOrigin extends RevealOrigin {
@@ -168,7 +251,12 @@ class _KeyOrigin extends RevealOrigin {
   double? measureCornerRadius() => _radius =
       (at == null ? _cornerRadiusOf(key.currentContext) : null) ?? _radius;
 
+  @override
+  Path? measureOutline() => _outline =
+      (at == null ? _outlineOf(key.currentContext) : null) ?? _outline;
+
   double? _radius;
+  Path? _outline;
 }
 
 class _RectOrigin extends RevealOrigin {

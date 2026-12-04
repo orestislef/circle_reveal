@@ -10,13 +10,14 @@ your finger.
 ring and a shadow on the circle's edge.
 
 **Options** has the dialogs (a plain `AlertDialog`, a solid one, a blurred
-background) and the page options one by one, plus opening from code with
-`pushCircleReveal`.
+background), a bottom sheet, a menu, and the page options one by one: a star
+that opens as a star, a page that swipes back from the edge, plus opening
+from code with `pushCircleReveal`.
 
 The **Slow** switch at the top runs everything four times slower, to see
 what each option really does. The floating button is a `CircleReveal` with a
-`triggerBuilder`. The **Hero** switch puts a `Hero` on the card icons, to see
-a Hero fly together with the reveal.
+`triggerBuilder`. The **Hero** switch puts a `Hero` on the icons of the cards, the map
+markers and the page rows, to see a Hero fly together with the reveal.
 
 ```bash
 flutter run

@@ -64,7 +64,8 @@ class CircleReveal<T> extends StatefulWidget {
     this.enabled = true,
     this.rootNavigator = false,
     this.routeSettings,
-  }) : _dialog = false,
+    this.backGesture = RevealBackGesture.platform,
+  }) : _placement = null,
        barrierDismissible = true,
        barrierLabel = null,
        useSafeArea = true,
@@ -90,16 +91,73 @@ class CircleReveal<T> extends StatefulWidget {
     this.enabled = true,
     this.rootNavigator = true,
     this.routeSettings,
+    this.backGesture = RevealBackGesture.platform,
     this.barrierDismissible = true,
     this.barrierLabel,
     this.useSafeArea = true,
-  }) : _dialog = true,
+  }) : _placement = RevealPlacement.dialog,
        assert(
          (child == null) != (triggerBuilder == null),
          'Give CircleReveal a child or a triggerBuilder, one of the two.',
        );
 
-  /// Builds what opens: the page, or the dialog for [CircleReveal.dialog].
+  /// Opens [builder]'s bottom sheet when [child] is tapped.
+  ///
+  /// [builder] returns the sheet itself. It is put along the bottom edge and
+  /// goes under the system's bottom inset unless [useSafeArea] is true.
+  const CircleReveal.sheet({
+    super.key,
+    required this.builder,
+    this.child,
+    this.triggerBuilder,
+    this.style = const RevealStyle.dialog(),
+    this.onBeforeReveal,
+    this.onClosed,
+    this.revealFromTap = false,
+    this.pressedScale = 0.94,
+    this.haptic = RevealHaptic.selection,
+    this.enabled = true,
+    this.rootNavigator = true,
+    this.routeSettings,
+    this.backGesture = RevealBackGesture.platform,
+    this.barrierDismissible = true,
+    this.barrierLabel,
+    this.useSafeArea = false,
+  }) : _placement = RevealPlacement.sheet,
+       assert(
+         (child == null) != (triggerBuilder == null),
+         'Give CircleReveal a child or a triggerBuilder, one of the two.',
+       );
+
+  /// Opens [builder]'s menu next to [child] when it is tapped.
+  ///
+  /// [builder] returns the menu's panel, as big as its items make it. Pop it
+  /// with the picked value and [onClosed] gets it.
+  const CircleReveal.menu({
+    super.key,
+    required this.builder,
+    this.child,
+    this.triggerBuilder,
+    this.style = const RevealStyle.menu(),
+    this.onBeforeReveal,
+    this.onClosed,
+    this.revealFromTap = false,
+    this.pressedScale = 0.94,
+    this.haptic = RevealHaptic.selection,
+    this.enabled = true,
+    this.rootNavigator = true,
+    this.routeSettings,
+    this.backGesture = RevealBackGesture.platform,
+    this.barrierDismissible = true,
+    this.barrierLabel,
+  }) : _placement = RevealPlacement.menu,
+       useSafeArea = true,
+       assert(
+         (child == null) != (triggerBuilder == null),
+         'Give CircleReveal a child or a triggerBuilder, one of the two.',
+       );
+
+  /// Builds what opens: the page, or the dialog, sheet or menu.
   final WidgetBuilder builder;
 
   /// The widget to tap. Tapping anywhere on it opens.
@@ -140,6 +198,10 @@ class CircleReveal<T> extends StatefulWidget {
   /// Name and arguments of the route that opens.
   final RouteSettings? routeSettings;
 
+  /// Which gestures close it: Android's predictive back, the swipe from the
+  /// edge.
+  final RevealBackGesture backGesture;
+
   /// Whether tapping outside the dialog closes it. Dialogs only.
   final bool barrierDismissible;
 
@@ -149,7 +211,8 @@ class CircleReveal<T> extends StatefulWidget {
   /// Whether the dialog avoids the notch and the status bar. Dialogs only.
   final bool useSafeArea;
 
-  final bool _dialog;
+  // Null for a page
+  final RevealPlacement? _placement;
 
   @override
   State<CircleReveal<T>> createState() => CircleRevealState<T>();
@@ -182,12 +245,15 @@ class CircleRevealState<T> extends State<CircleReveal<T>> {
         at: widget.revealFromTap && widget.child != null ? tapPosition : null,
       );
       final T? result;
-      if (widget._dialog) {
+      final placement = widget._placement;
+      if (placement != null) {
         result = await showCircleRevealDialog<T>(
           context,
           builder: widget.builder,
           from: origin,
           style: widget.style,
+          placement: placement,
+          backGesture: widget.backGesture,
           barrierDismissible: widget.barrierDismissible,
           barrierLabel: widget.barrierLabel,
           useSafeArea: widget.useSafeArea,
@@ -200,6 +266,7 @@ class CircleRevealState<T> extends State<CircleReveal<T>> {
           builder: widget.builder,
           from: origin,
           style: widget.style,
+          backGesture: widget.backGesture,
           rootNavigator: widget.rootNavigator,
           settings: widget.routeSettings,
         );
