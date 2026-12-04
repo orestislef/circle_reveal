@@ -1,0 +1,181 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+
+/// Where a reveal starts: a widget on the screen, or a fixed spot.
+///
+/// An origin made from a widget is measured again on every frame of the
+/// animation. If the widget moves while the page is open (the phone turns,
+/// the list below scrolls) the page closes back into where the widget is now,
+/// not where it was when it opened. When the widget is gone the last place it
+/// was seen is used.
+abstract class RevealOrigin {
+  /// Lets subclasses be const.
+  const RevealOrigin();
+
+  /// The widget that [context] belongs to, usually the one that was tapped.
+  ///
+  /// [at] is a point inside that widget, in its own coordinates (like
+  /// [TapUpDetails.localPosition]). Without it the circle starts at the
+  /// widget's center.
+  factory RevealOrigin.fromContext(BuildContext context, {Offset? at}) =
+      _ContextOrigin;
+
+  /// The widget that [key] is attached to. Same as [RevealOrigin.fromContext]
+  /// for when you hold a key instead of a context.
+  factory RevealOrigin.fromKey(GlobalKey key, {Offset? at}) = _KeyOrigin;
+
+  /// A fixed rectangle in global coordinates. The circle starts at its center.
+  const factory RevealOrigin.fromRect(Rect rect) = _RectOrigin;
+
+  /// A fixed point in global coordinates, like a tap's
+  /// [TapUpDetails.globalPosition].
+  factory RevealOrigin.fromPoint(Offset point) =>
+      _RectOrigin(Rect.fromLTWH(point.dx, point.dy, 0, 0));
+
+  /// The origin in global coordinates right now.
+  ///
+  /// Null only when it was never measurable, for example a context whose
+  /// widget was never laid out. The route then starts from the middle of the
+  /// screen.
+  Rect? measure();
+
+  /// The corner radius of the origin widget, for `RevealStart.shape`. Null
+  /// when it is not a widget or its shape can't be told.
+  double? measureCornerRadius() => null;
+}
+
+/// Global rect of the render box behind [context], or of the point [at]
+/// inside it. Null when there is nothing laid out to measure.
+Rect? _measureContext(BuildContext? context, Offset? at) {
+  if (context == null || !context.mounted) return null;
+  final RenderObject? box;
+  try {
+    box = context.findRenderObject();
+  } on FlutterError {
+    // An element that is being moved around in this very frame
+    return null;
+  }
+  if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+  final transform = box.getTransformTo(null);
+  if (at != null) {
+    final point = MatrixUtils.transformPoint(transform, at);
+    return Rect.fromLTWH(point.dx, point.dy, 0, 0);
+  }
+  return MatrixUtils.transformRect(transform, Offset.zero & box.size);
+}
+
+/// Corner radius of the first thing below [context] that has a shape: a
+/// decoration, a rounded clip, or a Material surface. Null when nothing
+/// does.
+double? _cornerRadiusOf(BuildContext? context) {
+  if (context == null || !context.mounted) return null;
+  final RenderObject? top;
+  try {
+    top = context.findRenderObject();
+  } on FlutterError {
+    return null;
+  }
+  RenderObject? node = top;
+  // Shapes sit right under the widget, a few wrappers deep at most
+  for (var depth = 0; depth < 24 && node is RenderBox; depth++) {
+    if (!node.hasSize) return null;
+    final size = node.size;
+    final round = size.shortestSide / 2;
+    final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    double? fromBorder(ShapeBorder? border) {
+      if (border is CircleBorder || border is StadiumBorder) return round;
+      if (border is RoundedRectangleBorder) {
+        return border.borderRadius.resolve(direction).topLeft.x;
+      }
+      if (border is ContinuousRectangleBorder) {
+        return border.borderRadius.resolve(direction).topLeft.x / 2;
+      }
+      if (border is BeveledRectangleBorder) return 0;
+      return null;
+    }
+
+    double? radius;
+    if (node is RenderDecoratedBox) {
+      final decoration = node.decoration;
+      if (decoration is BoxDecoration) {
+        radius = decoration.shape == BoxShape.circle
+            ? round
+            : decoration.borderRadius?.resolve(direction).topLeft.x ?? 0;
+      } else if (decoration is ShapeDecoration) {
+        radius = fromBorder(decoration.shape);
+      }
+    } else if (node is RenderClipRRect) {
+      radius = node.borderRadius.resolve(direction).topLeft.x;
+    } else if (node is RenderClipOval) {
+      radius = round;
+    } else if (node is RenderPhysicalModel) {
+      radius = node.shape == BoxShape.circle
+          ? round
+          : node.borderRadius?.topLeft.x ?? 0;
+    } else if (node is RenderPhysicalShape) {
+      final clipper = node.clipper;
+      if (clipper is ShapeBorderClipper) radius = fromBorder(clipper.shape);
+    } else if (node is RenderClipPath) {
+      final clipper = node.clipper;
+      if (clipper is ShapeBorderClipper) radius = fromBorder(clipper.shape);
+    }
+    if (radius != null) return radius.clamp(0.0, round);
+
+    RenderObject? only;
+    var count = 0;
+    node.visitChildren((child) {
+      only = child;
+      count++;
+    });
+    if (count != 1) return null;
+    node = only;
+  }
+  return null;
+}
+
+class _ContextOrigin extends RevealOrigin {
+  _ContextOrigin(this.context, {this.at}) {
+    _last = _measureContext(context, at);
+  }
+
+  final BuildContext context;
+  final Offset? at;
+  Rect? _last;
+
+  @override
+  Rect? measure() => _last = _measureContext(context, at) ?? _last;
+
+  @override
+  double? measureCornerRadius() =>
+      _radius = (at == null ? _cornerRadiusOf(context) : null) ?? _radius;
+
+  double? _radius;
+}
+
+class _KeyOrigin extends RevealOrigin {
+  _KeyOrigin(this.key, {this.at}) {
+    _last = _measureContext(key.currentContext, at);
+  }
+
+  final GlobalKey key;
+  final Offset? at;
+  Rect? _last;
+
+  @override
+  Rect? measure() => _last = _measureContext(key.currentContext, at) ?? _last;
+
+  @override
+  double? measureCornerRadius() => _radius =
+      (at == null ? _cornerRadiusOf(key.currentContext) : null) ?? _radius;
+
+  double? _radius;
+}
+
+class _RectOrigin extends RevealOrigin {
+  const _RectOrigin(this.rect);
+
+  final Rect rect;
+
+  @override
+  Rect? measure() => rect;
+}

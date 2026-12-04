@@ -1,0 +1,28 @@
+name: circle_reveal
+description: Open a page or a dialog in a circle that grows out of the widget you tapped, and shrinks back into it on close. Any widget, see-through or solid color, blur, zoom and more.
+version: 0.1.0
+homepage: https://github.com/orestislef/circle_reveal
+repository: https://github.com/orestislef/circle_reveal
+issue_tracker: https://github.com/orestislef/circle_reveal/issues
+topics:
+  - animation
+  - transition
+  - navigation
+  - dialog
+  - ui
+screenshots:
+  - description: A page opening out of the card that was tapped
+    path: screenshots/card.webp
+
+environment:
+  sdk: ^3.8.0
+  flutter: ">=3.32.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
