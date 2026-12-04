@@ -1,3 +1,15 @@
+## 0.3.0
+
+* `RevealOrigin.lastTap()`, where the screen was last touched, and `RevealOrigin.trackTaps()` to start remembering taps. No widget needed
+* `showCircleRevealDialog` takes what `showDialog` takes: `barrierColor`, `useRootNavigator`, `routeSettings`, `anchorPoint`, `traversalEdgeBehavior`, `requestFocus`, and a barrier label by default. `rootNavigator` and `settings` still work on the dialog, sheet and menu functions and are deprecated
+* With no `from` and the context of a whole screen, dialogs, sheets, menus and pages open out of the last tap. With no tap to go by, a dialog opens as a plain one that fades in. They used to open from the middle of the screen
+* Dialogs, sheets, menus and pages opened with the functions keep the themes around their context, like `showDialog`
+* Sheets stay above the keyboard, close when dragged down, are at most 640 wide and 9/16 of the screen tall, and take `showDragHandle`, `enableDrag`, `isScrollControlled`, `constraints` and a background color. The new `RevealSheet` widget does it. `showCircleRevealSheet(bare: true)` is the sheet as it was
+* `startAt` on `RevealOrigin.fromContext` and `fromKey`, and `CircleReveal.startAtTap`: the circle starts under the finger and closes back into the whole widget
+* `haptic` on `pushCircleReveal`, `showCircleRevealDialog`, `showCircleRevealSheet`, `showCircleRevealMenu` and `CircleRevealPage`
+* `anchorPoint` on `CircleRevealDialogRoute`
+* README: nested routes for go_router, a recipe for Material popup menu items, keys on map markers, profile mode
+
 ## 0.2.0
 
 * Back gestures. Android's predictive back moves the circle with the finger, and pages swipe back from the edge on iOS and macOS. `RevealBackGesture` picks which ones are on

@@ -16,13 +16,22 @@ abstract class RevealOrigin {
   ///
   /// [at] is a point inside that widget, in its own coordinates (like
   /// [TapUpDetails.localPosition]). Without it the circle starts at the
-  /// widget's center.
-  factory RevealOrigin.fromContext(BuildContext context, {Offset? at}) =
-      _ContextOrigin;
+  /// widget's center. With it the origin is that point, for opening and for
+  /// closing.
+  ///
+  /// [startAt] is such a point too, but only for opening: the circle grows
+  /// out of it, and closes back into the whole widget and its shape. Good
+  /// for cards, where the finger is rarely on the center.
+  factory RevealOrigin.fromContext(
+    BuildContext context, {
+    Offset? at,
+    Offset? startAt,
+  }) = _ContextOrigin;
 
   /// The widget that [key] is attached to. Same as [RevealOrigin.fromContext]
   /// for when you hold a key instead of a context.
-  factory RevealOrigin.fromKey(GlobalKey key, {Offset? at}) = _KeyOrigin;
+  factory RevealOrigin.fromKey(GlobalKey key, {Offset? at, Offset? startAt}) =
+      _KeyOrigin;
 
   /// A fixed rectangle in global coordinates. The circle starts at its center.
   const factory RevealOrigin.fromRect(Rect rect) = _RectOrigin;
@@ -31,6 +40,53 @@ abstract class RevealOrigin {
   /// [TapUpDetails.globalPosition].
   factory RevealOrigin.fromPoint(Offset point) =>
       _RectOrigin(Rect.fromLTWH(point.dx, point.dy, 0, 0));
+
+  /// Where the last finger or mouse button went down or came up, when that
+  /// was no longer than [maxAge] ago. Null when there was no such tap.
+  ///
+  /// For opening from code that has no context of the tapped widget, like a
+  /// dialog shown from a screen's own method:
+  ///
+  /// ```dart
+  /// final origin = RevealOrigin.lastTap();
+  /// ```
+  ///
+  /// Taps are watched from the first call on, so the very first one may
+  /// return null. Call [trackTaps] in `main` to have it from the start.
+  static RevealOrigin? lastTap({
+    Duration maxAge = const Duration(milliseconds: 1500),
+  }) {
+    trackTaps();
+    final at = _tapAt;
+    final clock = _tapClock;
+    if (at == null || clock == null) return null;
+    if (clock.elapsed - _tapTime > maxAge) return null;
+    return RevealOrigin.fromPoint(at);
+  }
+
+  /// Starts remembering where the screen was last touched, for [lastTap].
+  /// Needs no widget. Call it after `WidgetsFlutterBinding.ensureInitialized`
+  /// or from inside the app. Calling it again does nothing.
+  static void trackTaps() {
+    if (_tapClock != null) return;
+    _tapClock = Stopwatch()..start();
+    WidgetsBinding.instance.pointerRouter.addGlobalRoute(_noteTap);
+  }
+
+  /// Forgets the last tap, so tests do not see the taps of other tests.
+  @visibleForTesting
+  static void debugForgetLastTap() => _tapAt = null;
+
+  static Offset? _tapAt;
+  static Duration _tapTime = Duration.zero;
+  static Stopwatch? _tapClock;
+
+  static void _noteTap(PointerEvent event) {
+    if (event is PointerDownEvent || event is PointerUpEvent) {
+      _tapAt = event.position;
+      _tapTime = _tapClock?.elapsed ?? Duration.zero;
+    }
+  }
 
   /// The origin in global coordinates right now.
   ///
@@ -48,6 +104,11 @@ abstract class RevealOrigin {
   /// own coordinates, its top left corner at zero. Null when it is a plain
   /// or rounded box, or not a widget.
   Path? measureOutline() => null;
+
+  /// The point the circle grows out of while opening, in global coordinates,
+  /// when that is not the middle of [measure]. Closing goes back into
+  /// [measure]. Null for most origins.
+  Offset? measureStart() => null;
 }
 
 /// Global rect of the render box behind [context], or of the point [at]
@@ -212,13 +273,21 @@ Path? _outlineOf(BuildContext? context) {
 }
 
 class _ContextOrigin extends RevealOrigin {
-  _ContextOrigin(this.context, {this.at}) {
+  _ContextOrigin(this.context, {this.at, this.startAt}) {
     _last = _measureContext(context, at);
+    measureStart();
   }
 
   final BuildContext context;
   final Offset? at;
+  final Offset? startAt;
   Rect? _last;
+  Offset? _start;
+
+  @override
+  Offset? measureStart() => startAt == null
+      ? null
+      : _start = _measureContext(context, startAt)?.center ?? _start;
 
   @override
   Rect? measure() => _last = _measureContext(context, at) ?? _last;
@@ -236,13 +305,21 @@ class _ContextOrigin extends RevealOrigin {
 }
 
 class _KeyOrigin extends RevealOrigin {
-  _KeyOrigin(this.key, {this.at}) {
+  _KeyOrigin(this.key, {this.at, this.startAt}) {
     _last = _measureContext(key.currentContext, at);
+    measureStart();
   }
 
   final GlobalKey key;
   final Offset? at;
+  final Offset? startAt;
   Rect? _last;
+  Offset? _start;
+
+  @override
+  Offset? measureStart() => startAt == null
+      ? null
+      : _start = _measureContext(key.currentContext, startAt)?.center ?? _start;
 
   @override
   Rect? measure() => _last = _measureContext(key.currentContext, at) ?? _last;

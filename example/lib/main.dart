@@ -4,7 +4,12 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-void main() => runApp(const DemoApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // For the dialog that opens out of the last tap, see the Options tab
+  RevealOrigin.trackTaps();
+  runApp(const DemoApp());
+}
 
 const _ink = Color(0xFF0B0B12);
 const _indigo = Color(0xFF4B4DED);
@@ -152,7 +157,8 @@ class CardsTab extends StatelessWidget {
         final item = _items[index];
         return CircleReveal<void>(
           // The second card starts under the finger, the rest at the center
-          revealFromTap: index == 1,
+          // Starts under the finger, closes back into the whole card
+          startAtTap: index == 1,
           style: RevealStyle(
             color: item.color,
             // The card's own rounded shape grows into the circle
@@ -429,9 +435,10 @@ class OptionsTab extends StatelessWidget {
         ),
         _Row(
           title: 'Bottom sheet',
-          subtitle: 'CircleReveal.sheet',
+          subtitle: 'CircleReveal.sheet, drag it down, type in it',
           leading: (color) => CircleReveal<void>.sheet(
             style: RevealStyle.dialog(color: Colors.white, originColor: color),
+            showDragHandle: true,
             builder: (context) => const _DemoSheet(),
             child: _Dot(Icons.vertical_align_bottom, color),
           ),
@@ -537,19 +544,32 @@ class OptionsTab extends StatelessWidget {
           ),
         ),
         const _Header('From code'),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Builder(
-            builder: (context) => FilledButton.icon(
-              icon: const Icon(Icons.bolt),
-              label: const Text('pushCircleReveal'),
-              onPressed: () => pushCircleReveal<void>(
-                context,
-                style: const RevealStyle(color: _ink, originColor: _indigo),
-                builder: (context) => _page('From a button', _ink),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            Builder(
+              builder: (context) => FilledButton.icon(
+                icon: const Icon(Icons.bolt),
+                label: const Text('pushCircleReveal'),
+                onPressed: () => pushCircleReveal<void>(
+                  context,
+                  style: const RevealStyle(color: _ink, originColor: _indigo),
+                  builder: (context) => _page('From a button', _ink),
+                ),
               ),
             ),
-          ),
+            // The context here is the whole tab, not the button, so the
+            // dialog opens out of where the finger last touched
+            FilledButton.tonalIcon(
+              icon: const Icon(Icons.touch_app),
+              label: const Text('Last tap'),
+              onPressed: () => showCircleRevealDialog<void>(
+                context,
+                builder: (context) => const _DemoDialog(),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -683,10 +703,20 @@ class _DemoSheet extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          // The top 24 are for the drag handle
+          padding: const EdgeInsets.only(top: 24, bottom: 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: TextField(
+                  decoration: InputDecoration(
+                    labelText: 'Add a note',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
               for (final (icon, text) in const [
                 (Icons.share, 'Share'),
                 (Icons.link, 'Copy link'),

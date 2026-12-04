@@ -280,7 +280,7 @@ void main() {
               builder: (context) => const ColoredBox(
                 key: ValueKey('sheet'),
                 color: _white,
-                child: SizedBox(width: 800, height: 200),
+                child: SizedBox(width: 600, height: 200),
               ),
               child: _box,
             ),
@@ -291,7 +291,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.getRect(find.byKey(const ValueKey('sheet'))),
-        const Rect.fromLTWH(0, 400, 800, 200),
+        const Rect.fromLTWH(100, 400, 600, 200),
       );
 
       // Tapping above it closes it

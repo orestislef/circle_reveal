@@ -1,5 +1,23 @@
 import 'package:flutter/widgets.dart';
 
+/// The vibration when something opens.
+enum RevealHaptic {
+  /// No vibration.
+  none,
+
+  /// The lightest tick, like a picker. What a `CircleReveal` does by default.
+  selection,
+
+  /// A light impact.
+  light,
+
+  /// A medium impact.
+  medium,
+
+  /// A heavy impact.
+  heavy,
+}
+
 /// How the circle travels.
 enum RevealMotion {
   /// The circle stays centered on the origin and grows until it covers the

@@ -1,29 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'circle_reveal_route.dart';
+import 'reveal_haptic.dart';
 import 'reveal_origin.dart';
 import 'reveal_style.dart';
-
-/// The feel of the tap on a [CircleReveal].
-enum RevealHaptic {
-  /// No vibration.
-  none,
-
-  /// The lightest tick, like a picker. The default.
-  selection,
-
-  /// A light impact.
-  light,
-
-  /// A medium impact.
-  medium,
-
-  /// A heavy impact.
-  heavy,
-}
 
 /// Builds the widget that opens a [CircleReveal], for widgets that handle
 /// taps on their own like buttons. Call [open] from their `onPressed`.
@@ -59,6 +41,7 @@ class CircleReveal<T> extends StatefulWidget {
     this.onBeforeReveal,
     this.onClosed,
     this.revealFromTap = false,
+    this.startAtTap = false,
     this.pressedScale = 0.94,
     this.haptic = RevealHaptic.selection,
     this.enabled = true,
@@ -69,6 +52,10 @@ class CircleReveal<T> extends StatefulWidget {
        barrierDismissible = true,
        barrierLabel = null,
        useSafeArea = true,
+       enableDrag = true,
+       showDragHandle = false,
+       isScrollControlled = false,
+       sheetColor = null,
        assert(
          (child == null) != (triggerBuilder == null),
          'Give CircleReveal a child or a triggerBuilder, one of the two.',
@@ -86,6 +73,7 @@ class CircleReveal<T> extends StatefulWidget {
     this.onBeforeReveal,
     this.onClosed,
     this.revealFromTap = false,
+    this.startAtTap = false,
     this.pressedScale = 0.94,
     this.haptic = RevealHaptic.selection,
     this.enabled = true,
@@ -96,6 +84,10 @@ class CircleReveal<T> extends StatefulWidget {
     this.barrierLabel,
     this.useSafeArea = true,
   }) : _placement = RevealPlacement.dialog,
+       enableDrag = true,
+       showDragHandle = false,
+       isScrollControlled = false,
+       sheetColor = null,
        assert(
          (child == null) != (triggerBuilder == null),
          'Give CircleReveal a child or a triggerBuilder, one of the two.',
@@ -104,7 +96,9 @@ class CircleReveal<T> extends StatefulWidget {
   /// Opens [builder]'s bottom sheet when [child] is tapped.
   ///
   /// [builder] returns the sheet itself. It is put along the bottom edge and
-  /// goes under the system's bottom inset unless [useSafeArea] is true.
+  /// goes under the system's bottom inset unless [useSafeArea] is true. It
+  /// stays above the keyboard and can be dragged down to close, see
+  /// [showCircleRevealSheet].
   const CircleReveal.sheet({
     super.key,
     required this.builder,
@@ -114,6 +108,7 @@ class CircleReveal<T> extends StatefulWidget {
     this.onBeforeReveal,
     this.onClosed,
     this.revealFromTap = false,
+    this.startAtTap = false,
     this.pressedScale = 0.94,
     this.haptic = RevealHaptic.selection,
     this.enabled = true,
@@ -123,6 +118,10 @@ class CircleReveal<T> extends StatefulWidget {
     this.barrierDismissible = true,
     this.barrierLabel,
     this.useSafeArea = false,
+    this.enableDrag = true,
+    this.showDragHandle = false,
+    this.isScrollControlled = false,
+    this.sheetColor,
   }) : _placement = RevealPlacement.sheet,
        assert(
          (child == null) != (triggerBuilder == null),
@@ -142,6 +141,7 @@ class CircleReveal<T> extends StatefulWidget {
     this.onBeforeReveal,
     this.onClosed,
     this.revealFromTap = false,
+    this.startAtTap = false,
     this.pressedScale = 0.94,
     this.haptic = RevealHaptic.selection,
     this.enabled = true,
@@ -152,6 +152,10 @@ class CircleReveal<T> extends StatefulWidget {
     this.barrierLabel,
   }) : _placement = RevealPlacement.menu,
        useSafeArea = true,
+       enableDrag = true,
+       showDragHandle = false,
+       isScrollControlled = false,
+       sheetColor = null,
        assert(
          (child == null) != (triggerBuilder == null),
          'Give CircleReveal a child or a triggerBuilder, one of the two.',
@@ -182,6 +186,11 @@ class CircleReveal<T> extends StatefulWidget {
   /// center. Nice on big widgets like cards. Only with [child].
   final bool revealFromTap;
 
+  /// Start the circle where the finger touched, and close back into the
+  /// whole widget and its shape. [revealFromTap] closes into the touched
+  /// point instead. Only with [child].
+  final bool startAtTap;
+
   /// How small [child] gets while pressed. 1 for no press effect.
   final double pressedScale;
 
@@ -211,6 +220,19 @@ class CircleReveal<T> extends StatefulWidget {
   /// Whether the dialog avoids the notch and the status bar. Dialogs only.
   final bool useSafeArea;
 
+  /// Whether dragging the sheet down closes it. Sheets only.
+  final bool enableDrag;
+
+  /// Whether the sheet has the small bar at its top. Sheets only.
+  final bool showDragHandle;
+
+  /// Whether the sheet may be as tall as the screen. Sheets only.
+  final bool isScrollControlled;
+
+  /// When given, the sheet draws a rounded surface in this color under what
+  /// [builder] returns. Sheets only.
+  final Color? sheetColor;
+
   // Null for a page
   final RevealPlacement? _placement;
 
@@ -235,61 +257,65 @@ class CircleRevealState<T> extends State<CircleReveal<T>> {
     final tapPosition = _tapPosition;
     _tapPosition = null;
     try {
-      _vibrate();
+      playRevealHaptic(widget.haptic);
       final before = widget.onBeforeReveal;
       if (before != null) await before();
       if (!mounted) return null;
 
+      final fromTap = widget.child != null ? tapPosition : null;
       final origin = RevealOrigin.fromContext(
         context,
-        at: widget.revealFromTap && widget.child != null ? tapPosition : null,
+        at: widget.revealFromTap ? fromTap : null,
+        startAt: widget.startAtTap && !widget.revealFromTap ? fromTap : null,
       );
       final T? result;
-      final placement = widget._placement;
-      if (placement != null) {
-        result = await showCircleRevealDialog<T>(
-          context,
-          builder: widget.builder,
-          from: origin,
-          style: widget.style,
-          placement: placement,
-          backGesture: widget.backGesture,
-          barrierDismissible: widget.barrierDismissible,
-          barrierLabel: widget.barrierLabel,
-          useSafeArea: widget.useSafeArea,
-          rootNavigator: widget.rootNavigator,
-          settings: widget.routeSettings,
-        );
-      } else {
-        result = await pushCircleReveal<T>(
-          context,
-          builder: widget.builder,
-          from: origin,
-          style: widget.style,
-          backGesture: widget.backGesture,
-          rootNavigator: widget.rootNavigator,
-          settings: widget.routeSettings,
-        );
+      switch (widget._placement) {
+        case null:
+          result = await pushCircleReveal<T>(
+            context,
+            builder: widget.builder,
+            from: origin,
+            style: widget.style,
+            backGesture: widget.backGesture,
+            rootNavigator: widget.rootNavigator,
+            settings: widget.routeSettings,
+          );
+        case RevealPlacement.sheet:
+          result = await showCircleRevealSheet<T>(
+            context,
+            builder: widget.builder,
+            from: origin,
+            style: widget.style,
+            backGesture: widget.backGesture,
+            enableDrag: widget.enableDrag,
+            showDragHandle: widget.showDragHandle,
+            isScrollControlled: widget.isScrollControlled,
+            backgroundColor: widget.sheetColor,
+            barrierDismissible: widget.barrierDismissible,
+            barrierLabel: widget.barrierLabel,
+            useSafeArea: widget.useSafeArea,
+            useRootNavigator: widget.rootNavigator,
+            routeSettings: widget.routeSettings,
+          );
+        case final placement:
+          result = await showCircleRevealDialog<T>(
+            context,
+            builder: widget.builder,
+            from: origin,
+            style: widget.style,
+            placement: placement,
+            backGesture: widget.backGesture,
+            barrierDismissible: widget.barrierDismissible,
+            barrierLabel: widget.barrierLabel,
+            useSafeArea: widget.useSafeArea,
+            useRootNavigator: widget.rootNavigator,
+            routeSettings: widget.routeSettings,
+          );
       }
       widget.onClosed?.call(result);
       return result;
     } finally {
       _open = false;
-    }
-  }
-
-  void _vibrate() {
-    switch (widget.haptic) {
-      case RevealHaptic.none:
-        break;
-      case RevealHaptic.selection:
-        unawaited(HapticFeedback.selectionClick());
-      case RevealHaptic.light:
-        unawaited(HapticFeedback.lightImpact());
-      case RevealHaptic.medium:
-        unawaited(HapticFeedback.mediumImpact());
-      case RevealHaptic.heavy:
-        unawaited(HapticFeedback.heavyImpact());
     }
   }
 

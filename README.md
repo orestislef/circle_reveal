@@ -31,7 +31,7 @@ Try it in the browser: [orestislef.github.io/circle_reveal](https://orestislef.g
 
 ```yaml
 dependencies:
-  circle_reveal: ^0.2.0
+  circle_reveal: ^0.3.0
 ```
 
 Needs Flutter 3.32 or newer. It is plain Dart and widgets, no platform code, so it runs on Android, iOS, web, Windows, macOS and Linux.
@@ -100,7 +100,63 @@ CircleReveal<String>.menu(
 )
 ```
 
-A sheet is whatever `builder` returns, put along the bottom edge. It goes under the system's bottom inset, so pad it or pass `useSafeArea: true`. A menu goes next to the widget, below it when there is room and above it when there is not, and stays inside the screen.
+A menu goes next to the widget, below it when there is room and above it when there is not, and stays inside the screen.
+
+A sheet is whatever `builder` returns, put along the bottom edge. It goes under the system's bottom inset, so pad it or pass `useSafeArea: true`. Around it comes what a bottom sheet needs, so it can stand in for `showModalBottomSheet`:
+
+- it moves up when the keyboard opens
+- dragging it down closes it, past half of its height or with a quick flick (`enableDrag`)
+- it is at most 640 wide and 9/16 of the screen tall. `isScrollControlled: true` lets it be as tall as the screen, for a long form or a `DraggableScrollableSheet`
+- `showDragHandle: true` draws the small bar at its top, over the first 24 pixels of your sheet, so leave those free
+- `sheetColor` (`backgroundColor` on `showCircleRevealSheet`) draws a rounded surface for you, and the handle gets a row of its own on it
+
+```dart
+CircleReveal.sheet(
+  showDragHandle: true,
+  sheetColor: Colors.white,
+  builder: (context) => const NoteForm(),
+  child: const Icon(Icons.edit_note),
+)
+```
+
+A list inside the sheet keeps its own drags, so such a sheet closes by its handle or its header. All of this is the `RevealSheet` widget, which you can put in a route of your own. `showCircleRevealSheet(bare: true)` leaves it out.
+
+### A Material popup menu
+
+`PopupMenuItem` pops the route it is in with its value, so the items of a `PopupMenuButton` work in a menu as they are:
+
+```dart
+import 'dart:ui' show SemanticsRole;
+
+Future<T?> showRevealPopupMenu<T>(
+  BuildContext context, {
+  required List<PopupMenuEntry<T>> items,
+}) {
+  final theme = PopupMenuTheme.of(context);
+  return showCircleRevealMenu<T>(
+    context,
+    builder: (context) => Material(
+      color: theme.color,
+      shape: theme.shape,
+      elevation: theme.elevation ?? 8,
+      clipBehavior: Clip.antiAlias,
+      // Menu items ask for a menu around them
+      child: Semantics(
+        role: SemanticsRole.menu,
+        child: IntrinsicWidth(
+          stepWidth: 56,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: ListBody(children: items),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+```
+
+Call it from the button's `onPressed` with the button's context, and use what it returns the way you used `onSelected`.
 
 ## Buttons
 
@@ -202,14 +258,17 @@ const RevealStyle(
 
 | Option | Default | What it does |
 |--------|---------|--------------|
-| `revealFromTap` | false | Start the circle where the finger touched |
+| `revealFromTap` | false | Start the circle where the finger touched, and close into that point |
+| `startAtTap` | false | Start the circle where the finger touched, and close into the whole widget |
 | `pressedScale` | 0.94 | How small the widget gets while pressed, 1 for none |
 | `haptic` | `selection` | `none`, `selection`, `light`, `medium`, `heavy` |
 | `onBeforeReveal` | none | Runs first, the reveal waits for it |
 | `onClosed` | none | Gets the value the page or dialog closed with |
 | `enabled` | true | Whether a tap opens anything |
 | `rootNavigator` | false / true | Which navigator gets the route |
+| `routeSettings` | none | Name and arguments of the route |
 | `backGesture` | `platform` | Which gestures close it: `platform`, `always`, `none` |
+| `enableDrag`, `showDragHandle`, `isScrollControlled`, `sheetColor` | true, false, false, none | Sheets only, see above |
 
 ## From code
 
@@ -236,7 +295,34 @@ RevealOrigin.fromContext(context)          // a widget
 RevealOrigin.fromKey(globalKey)            // a widget, by key
 RevealOrigin.fromPoint(details.globalPosition) // a spot on the screen
 RevealOrigin.fromRect(rect)                // an area on the screen
+RevealOrigin.lastTap()                     // where the screen was last touched
 ```
+
+`fromContext` and `fromKey` take a `startAt`, a point inside the widget. The circle then grows out of that point and closes back into the whole widget and its shape. `at` makes the point the origin both ways.
+
+All four functions take a `haptic` too, and so does `CircleRevealPage`. It is `RevealHaptic.none` unless you set it.
+
+### In place of showDialog
+
+`showCircleRevealDialog` takes what `showDialog` takes: `barrierDismissible`, `barrierColor`, `barrierLabel`, `useSafeArea`, `useRootNavigator`, `routeSettings`, `anchorPoint`, `traversalEdgeBehavior` and `requestFocus`. The dialog keeps the themes around the context it was opened with, like one from `showDialog` does.
+
+Most dialogs are shown from a method of the screen, with the screen's context and no idea which button was tapped. So when no `from` is given and the context is most of the screen, the dialog flies out of where the screen was last touched. When there was no tap in the last second and a half (a timer fired, a message came in) it opens as a plain dialog that fades in. A dialog call can be moved over by changing the name of the function:
+
+```dart
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  RevealOrigin.trackTaps();
+  runApp(const MyApp());
+}
+
+// anywhere, with any context
+final ok = await showCircleRevealDialog<bool>(
+  context,
+  builder: (context) => const ConfirmDialog(),
+);
+```
+
+`RevealOrigin.trackTaps()` starts remembering taps. It needs no widget. Without the call taps are remembered from the first dialog on, so only the very first one opens plain. Sheets, menus and `pushCircleReveal` find their origin the same way, and a page with no tap to go by opens from the middle of the screen.
 
 To open a `CircleReveal` without a tap, give it a `GlobalKey<CircleRevealState>` and call `key.currentState!.open()`.
 
@@ -260,6 +346,29 @@ GoRoute(
 context.push('/details', extra: RevealOrigin.fromContext(context));
 ```
 
+The page the tap came from has to stay under the new one, or there is nothing left to grow out of and to close into. With `context.go` that means nested routes. Two routes side by side replace one another: the list goes away in the same frame the details come in, and the tapped card with it.
+
+```dart
+GoRoute(
+  path: '/events',
+  builder: (context, state) => const EventsScreen(),
+  routes: [
+    // Same address as a flat '/events/:id', but the list stays below
+    GoRoute(
+      path: ':id',
+      pageBuilder: (context, state) => CircleRevealPage(
+        key: state.pageKey,
+        origin: state.extra as RevealOrigin? ??
+            RevealOrigin.fromPoint(Offset.zero),
+        child: EventScreen(id: state.pathParameters['id']!),
+      ),
+    ),
+  ],
+)
+```
+
+`extra` is null when the address is opened directly, from a link or after a restart, so have an origin ready for that. Other flat routes that share the prefix keep working: an address that matches none of the children falls through to the next top level route.
+
 For a route of your own there is the transition itself, `CircleRevealTransition`.
 
 ## Back gestures
@@ -278,9 +387,11 @@ android:enableOnBackInvokedCallback="true"
 
 ## Good to know
 
-- **Map markers and list items need a key when you use `onBeforeReveal`.** If what you do there moves the map or scrolls the list, the widget that was tapped can be thrown away and built again before the reveal starts, and then nothing opens. A key on the marker or the row keeps it alive: `Marker(key: ValueKey(place.id), ...)`.
+- **Map markers and list items need a key.** A map builds its markers again whenever it moves, and a list does the same with its rows. Without a key the widget that was tapped is thrown away and a new one takes its place, and the page has nothing to close back into. With `onBeforeReveal` moving the map or the list it can even happen before the reveal starts, and then nothing opens. A key on the marker or the row keeps it alive: `Marker(key: ValueKey(place.id), ...)`.
+- **Judge it in profile mode.** A debug build drops most frames of a reveal on a low end phone. `flutter run --profile` shows what users get.
 - **Color first wants the page's real background color.** If `color` is different from what the page paints, you see a jump at the end.
 - **`behindScale` needs a page behind that plays along.** Material and Cupertino pages do. A route that ignores delegated transitions just stays still.
+- **A sheet with a list inside** closes by its drag handle or header, the list keeps its own drags. Give it `isScrollControlled: true` when it should be taller than 9/16 of the screen.
 - **Blur is a picture.** `barrierBlur` takes a picture of what is behind when the page or dialog opens and blurs that once, so what is behind does not update under the blur while it is open. For a video or a moving map behind it, use `barrierBlurMode: RevealBlurMode.live`, which costs more. `RevealEntrance.blur` holds the page as a picture the same way while it comes in.
 - **Zoom and slide entrances hold the page as a picture** while the reveal runs, so an animation inside the page starts moving when the reveal is done.
 - **A page under a nested navigator** opens inside that navigator's area. Pass `rootNavigator: true` to cover the whole screen.

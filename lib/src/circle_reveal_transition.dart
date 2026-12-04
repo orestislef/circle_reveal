@@ -397,6 +397,7 @@ class _RenderReveal extends RenderProxyBox {
   }
 
   void _statusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed) _opened = true;
     _wasFadingOnOrigin = _fadingOnOrigin;
     markNeedsCompositingBitsUpdate();
     markNeedsPaint();
@@ -405,6 +406,7 @@ class _RenderReveal extends RenderProxyBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
+    if (_animation.status == AnimationStatus.completed) _opened = true;
     _listen();
   }
 
@@ -431,8 +433,17 @@ class _RenderReveal extends RenderProxyBox {
 
   // ---------------------------------------------------------------- geometry
 
+  // Opening may start somewhere else than it closes into, see
+  // [RevealOrigin.measureStart]
+  bool _opened = false;
+
   Rect _originRect(Rect bounds) {
-    final global = _origin.measure();
+    final start = _opened || _animation.status == AnimationStatus.reverse
+        ? null
+        : _origin.measureStart();
+    final global = start != null
+        ? Rect.fromLTWH(start.dx, start.dy, 0, 0)
+        : _origin.measure();
     if (global != null) {
       final toLocal = getTransformTo(null);
       if (toLocal.invert() != 0) {

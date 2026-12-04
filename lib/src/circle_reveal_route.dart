@@ -8,7 +8,9 @@ import 'package:flutter/widgets.dart';
 
 import 'circle_reveal_transition.dart';
 import 'reveal_blur.dart';
+import 'reveal_haptic.dart';
 import 'reveal_origin.dart';
+import 'reveal_sheet.dart';
 import 'reveal_style.dart';
 
 /// Which gestures close a page or a dialog.
@@ -439,6 +441,7 @@ class CircleRevealPage<T> extends Page<T> {
     required this.origin,
     this.style = const RevealStyle(),
     this.backGesture = RevealBackGesture.platform,
+    this.haptic = RevealHaptic.none,
     this.maintainState = true,
     this.fullscreenDialog = false,
     this.allowSnapshotting = true,
@@ -459,6 +462,9 @@ class CircleRevealPage<T> extends Page<T> {
 
   /// Which gestures close the page.
   final RevealBackGesture backGesture;
+
+  /// The vibration when the page opens.
+  final RevealHaptic haptic;
 
   /// Same as [ModalRoute.maintainState].
   final bool maintainState;
@@ -503,6 +509,12 @@ class _PagedRevealRoute<T> extends CircleRevealRoute<T> {
 
   @override
   bool get fullscreenDialog => _page.fullscreenDialog;
+
+  @override
+  TickerFuture didPush() {
+    playRevealHaptic(_page.haptic);
+    return super.didPush();
+  }
 }
 
 /// A dialog, a bottom sheet or a menu that opens out of [origin] in a
@@ -526,6 +538,7 @@ class CircleRevealDialogRoute<T> extends PopupRoute<T> with _RevealRoute<T> {
     this.barrierDismissible = true,
     this.barrierLabel,
     this.useSafeArea = true,
+    this.anchorPoint,
     super.settings,
     super.requestFocus,
     super.traversalEdgeBehavior,
@@ -552,6 +565,10 @@ class CircleRevealDialogRoute<T> extends PopupRoute<T> with _RevealRoute<T> {
   /// Whether the dialog avoids the notch, the status bar and the like. A
   /// menu always does.
   final bool useSafeArea;
+
+  /// On a screen with a hinge or a fold, the dialog goes on the part of the
+  /// screen this point is on. The origin's center by default.
+  final Offset? anchorPoint;
 
   @override
   final bool barrierDismissible;
@@ -591,7 +608,10 @@ class CircleRevealDialogRoute<T> extends PopupRoute<T> with _RevealRoute<T> {
     return Semantics(
       scopesRoute: true,
       explicitChildNodes: true,
-      child: DisplayFeatureSubScreen(anchorPoint: _anchor, child: content),
+      child: DisplayFeatureSubScreen(
+        anchorPoint: anchorPoint ?? _anchor,
+        child: content,
+      ),
     );
   }
 }
@@ -644,6 +664,29 @@ class _MenuLayout extends SingleChildLayoutDelegate {
       oldDelegate.rtl != rtl;
 }
 
+/// The origin for something opened from code with no `from`.
+///
+/// The widget [context] belongs to, unless that is most of the screen or
+/// can't be measured: a page's own context says nothing about where the
+/// finger was. Then the last tap, and null when there was none.
+RevealOrigin? _originFor(BuildContext context) {
+  final tap = RevealOrigin.lastTap();
+  final own = RevealOrigin.fromContext(context);
+  final rect = own.measure();
+  if (rect == null) return tap;
+  final screen = Navigator.maybeOf(
+    context,
+    rootNavigator: true,
+  )?.context.findRenderObject();
+  if (screen is RenderBox && screen.hasSize) {
+    final size = screen.size;
+    if (rect.width >= size.width * 0.7 && rect.height >= size.height * 0.5) {
+      return tap;
+    }
+  }
+  return own;
+}
+
 /// Opens [builder]'s page in a circle growing out of the widget [context]
 /// belongs to, or out of [from] when given.
 ///
@@ -659,6 +702,8 @@ class _MenuLayout extends SingleChildLayoutDelegate {
 /// )
 /// ```
 ///
+/// When [context] is a whole screen, the circle starts at the last tap, see
+/// [RevealOrigin.lastTap]. The page keeps the themes around [context].
 /// Completes with the value the page is popped with.
 Future<T?> pushCircleReveal<T extends Object?>(
   BuildContext context, {
@@ -666,15 +711,21 @@ Future<T?> pushCircleReveal<T extends Object?>(
   RevealOrigin? from,
   RevealStyle style = const RevealStyle(),
   RevealBackGesture backGesture = RevealBackGesture.platform,
+  RevealHaptic haptic = RevealHaptic.none,
   bool rootNavigator = false,
   RouteSettings? settings,
   bool fullscreenDialog = false,
   bool maintainState = true,
 }) {
-  return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
+  final navigator = Navigator.of(context, rootNavigator: rootNavigator);
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  final origin =
+      from ?? _originFor(context) ?? RevealOrigin.fromContext(context);
+  playRevealHaptic(haptic);
+  return navigator.push<T>(
     CircleRevealRoute<T>(
-      builder: builder,
-      origin: from ?? RevealOrigin.fromContext(context),
+      builder: (context) => themes.wrap(Builder(builder: builder)),
+      origin: origin,
       style: style,
       backGesture: backGesture,
       settings: settings,
@@ -685,8 +736,17 @@ Future<T?> pushCircleReveal<T extends Object?>(
 }
 
 /// Shows [builder]'s dialog flying out of the widget [context] belongs to, or
-/// out of [from] when given. Like `showDialog`, it completes with the value
-/// the dialog is popped with, or null when dismissed.
+/// out of [from] when given. It takes what `showDialog` takes and, like it,
+/// completes with the value the dialog is popped with, or null when
+/// dismissed.
+///
+/// With no [from], and a [context] that is a whole screen or can't be
+/// measured, the dialog flies out of the last tap, see
+/// [RevealOrigin.lastTap]. With no tap to go by either (a timer, a push
+/// message) it opens as a plain dialog that fades in.
+///
+/// The dialog keeps the themes around [context], the way `showDialog` does.
+/// [barrierColor] goes over the one in [style].
 Future<T?> showCircleRevealDialog<T extends Object?>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -694,58 +754,145 @@ Future<T?> showCircleRevealDialog<T extends Object?>(
   RevealStyle style = const RevealStyle.dialog(),
   RevealPlacement placement = RevealPlacement.dialog,
   RevealBackGesture backGesture = RevealBackGesture.platform,
+  RevealHaptic haptic = RevealHaptic.none,
   bool barrierDismissible = true,
+  Color? barrierColor,
   String? barrierLabel,
   bool useSafeArea = true,
-  bool rootNavigator = true,
+  bool useRootNavigator = true,
+  RouteSettings? routeSettings,
+  Offset? anchorPoint,
+  TraversalEdgeBehavior? traversalEdgeBehavior,
+  bool? requestFocus,
+  @Deprecated('Use useRootNavigator, the name showDialog has for it.')
+  bool? rootNavigator,
+  @Deprecated('Use routeSettings, the name showDialog has for it.')
   RouteSettings? settings,
 }) {
-  return Navigator.of(context, rootNavigator: rootNavigator).push<T>(
+  final navigator = Navigator.of(
+    context,
+    rootNavigator: rootNavigator ?? useRootNavigator,
+  );
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  Widget themed(BuildContext context) => themes.wrap(Builder(builder: builder));
+  final label = barrierLabel ?? 'Dismiss';
+  final look = barrierColor == null
+      ? style
+      : style.copyWith(barrierColor: barrierColor);
+  final origin = from ?? _originFor(context);
+  playRevealHaptic(haptic);
+  if (origin == null) {
+    return navigator.push<T>(
+      RawDialogRoute<T>(
+        pageBuilder: (context, animation, secondaryAnimation) {
+          final content = themed(context);
+          return switch (placement) {
+            RevealPlacement.dialog =>
+              useSafeArea ? SafeArea(child: content) : content,
+            RevealPlacement.sheet => Align(
+              alignment: Alignment.bottomCenter,
+              child: useSafeArea ? SafeArea(child: content) : content,
+            ),
+            RevealPlacement.menu => SafeArea(child: Center(child: content)),
+          };
+        },
+        barrierDismissible: barrierDismissible,
+        barrierColor: look.barrierColor,
+        barrierLabel: label,
+        transitionDuration: look.duration,
+        settings: routeSettings ?? settings,
+        anchorPoint: anchorPoint,
+        traversalEdgeBehavior: traversalEdgeBehavior,
+        requestFocus: requestFocus,
+      ),
+    );
+  }
+  return navigator.push<T>(
     CircleRevealDialogRoute<T>(
-      builder: builder,
-      origin: from ?? RevealOrigin.fromContext(context),
-      style: style,
+      builder: themed,
+      origin: origin,
+      style: look,
       placement: placement,
       backGesture: backGesture,
       barrierDismissible: barrierDismissible,
-      barrierLabel: barrierLabel,
+      barrierLabel: label,
       useSafeArea: useSafeArea,
-      settings: settings,
+      anchorPoint: anchorPoint,
+      settings: routeSettings ?? settings,
+      traversalEdgeBehavior: traversalEdgeBehavior,
+      requestFocus: requestFocus,
     ),
   );
 }
 
 /// Shows [builder]'s bottom sheet, opening out of the widget [context]
-/// belongs to, or out of [from] when given.
+/// belongs to, or out of [from] when given. It can stand in for
+/// `showModalBottomSheet`.
 ///
-/// [builder] returns the sheet itself, a `Material` or a decorated box as
-/// wide as you want it. It is put along the bottom edge and goes under the
-/// system's bottom inset, so pad its content yourself or pass
-/// `useSafeArea: true`. Completes with the value the sheet is popped with.
+/// [builder] returns the sheet itself, a `Material` or a decorated box. Or
+/// give a [backgroundColor] and the sheet draws its own rounded surface
+/// under what [builder] returns.
+///
+/// The sheet stays above the keyboard, can be dragged down to close
+/// ([enableDrag]), is at most 640 wide and, unless [isScrollControlled], at
+/// most 9/16 of the screen tall. [showDragHandle] draws the small bar at
+/// its top. All of that is a [RevealSheet] around your widget. Pass
+/// `bare: true` for the widget alone along the bottom edge, with none of
+/// it.
+///
+/// The sheet goes under the system's bottom inset, so pad its content
+/// yourself or pass `useSafeArea: true`. Completes with the value the sheet
+/// is popped with. An origin is found the way [showCircleRevealDialog]
+/// finds it.
 Future<T?> showCircleRevealSheet<T extends Object?>(
   BuildContext context, {
   required WidgetBuilder builder,
   RevealOrigin? from,
   RevealStyle style = const RevealStyle.dialog(),
   RevealBackGesture backGesture = RevealBackGesture.platform,
+  RevealHaptic haptic = RevealHaptic.none,
+  bool enableDrag = true,
+  bool showDragHandle = false,
+  bool isScrollControlled = false,
+  BoxConstraints? constraints,
+  Color? backgroundColor,
+  bool bare = false,
   bool barrierDismissible = true,
+  Color? barrierColor,
   String? barrierLabel,
   bool useSafeArea = false,
-  bool rootNavigator = true,
+  bool useRootNavigator = true,
+  RouteSettings? routeSettings,
+  Offset? anchorPoint,
+  @Deprecated('Use useRootNavigator, the name showDialog has for it.')
+  bool? rootNavigator,
+  @Deprecated('Use routeSettings, the name showDialog has for it.')
   RouteSettings? settings,
 }) {
   return showCircleRevealDialog<T>(
     context,
-    builder: builder,
+    builder: bare
+        ? builder
+        : (context) => RevealSheet(
+            enableDrag: enableDrag,
+            showDragHandle: showDragHandle,
+            isScrollControlled: isScrollControlled,
+            constraints: constraints,
+            backgroundColor: backgroundColor,
+            child: Builder(builder: builder),
+          ),
     from: from,
     style: style,
     placement: RevealPlacement.sheet,
     backGesture: backGesture,
+    haptic: haptic,
     barrierDismissible: barrierDismissible,
+    barrierColor: barrierColor,
     barrierLabel: barrierLabel,
     useSafeArea: useSafeArea,
-    rootNavigator: rootNavigator,
-    settings: settings,
+    useRootNavigator: rootNavigator ?? useRootNavigator,
+    routeSettings: routeSettings ?? settings,
+    anchorPoint: anchorPoint,
   );
 }
 
@@ -775,15 +922,25 @@ Future<T?> showCircleRevealSheet<T extends Object?>(
 ///   ),
 /// );
 /// ```
+///
+/// A Material `PopupMenuItem` works in it as it is, it pops the menu with
+/// its value. Put a `Semantics(role: SemanticsRole.menu)` around the items,
+/// they ask for one. An origin is found the way [showCircleRevealDialog] finds it.
 Future<T?> showCircleRevealMenu<T extends Object?>(
   BuildContext context, {
   required WidgetBuilder builder,
   RevealOrigin? from,
   RevealStyle style = const RevealStyle.menu(),
   RevealBackGesture backGesture = RevealBackGesture.platform,
+  RevealHaptic haptic = RevealHaptic.none,
   bool barrierDismissible = true,
+  Color? barrierColor,
   String? barrierLabel,
-  bool rootNavigator = true,
+  bool useRootNavigator = true,
+  RouteSettings? routeSettings,
+  @Deprecated('Use useRootNavigator, the name showDialog has for it.')
+  bool? rootNavigator,
+  @Deprecated('Use routeSettings, the name showDialog has for it.')
   RouteSettings? settings,
 }) {
   return showCircleRevealDialog<T>(
@@ -793,10 +950,12 @@ Future<T?> showCircleRevealMenu<T extends Object?>(
     style: style,
     placement: RevealPlacement.menu,
     backGesture: backGesture,
+    haptic: haptic,
     barrierDismissible: barrierDismissible,
+    barrierColor: barrierColor,
     barrierLabel: barrierLabel,
-    rootNavigator: rootNavigator,
-    settings: settings,
+    useRootNavigator: rootNavigator ?? useRootNavigator,
+    routeSettings: routeSettings ?? settings,
   );
 }
 
