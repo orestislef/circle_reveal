@@ -1,6 +1,6 @@
 name: circle_reveal
 description: Open a page, dialog, sheet or menu in a circle that grows out of the widget you tapped, and shrinks back into it on close. Predictive back, any shape, blur and more.
-version: 0.3.0
+version: 0.3.1
 homepage: https://github.com/orestislef/circle_reveal
 repository: https://github.com/orestislef/circle_reveal
 issue_tracker: https://github.com/orestislef/circle_reveal/issues

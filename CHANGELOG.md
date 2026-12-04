@@ -1,3 +1,7 @@
+## 0.3.1
+
+* Sheets no longer zoom in after the shape has landed, which looked like the sheet opening twice. `RevealStyle.sheet()` is the new default for sheets: the dialog style with the content fading in where it stands
+
 ## 0.3.0
 
 * `RevealOrigin.lastTap()`, where the screen was last touched, and `RevealOrigin.trackTaps()` to start remembering taps. No widget needed

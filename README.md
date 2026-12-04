@@ -31,7 +31,7 @@ Try it in the browser: [orestislef.github.io/circle_reveal](https://orestislef.g
 
 ```yaml
 dependencies:
-  circle_reveal: ^0.3.0
+  circle_reveal: ^0.3.1
 ```
 
 Needs Flutter 3.32 or newer. It is plain Dart and widgets, no platform code, so it runs on Android, iOS, web, Windows, macOS and Linux.
@@ -216,7 +216,7 @@ const RevealStyle(
 
 ## Styling
 
-Everything goes through `RevealStyle`. `RevealStyle()` has the defaults for pages, `RevealStyle.dialog()` the ones for dialogs and sheets, and `RevealStyle.menu()` the ones for menus.
+Everything goes through `RevealStyle`. `RevealStyle()` has the defaults for pages, `RevealStyle.dialog()` the ones for dialogs, `RevealStyle.sheet()` the ones for sheets, and `RevealStyle.menu()` the ones for menus.
 
 ```dart
 const RevealStyle(

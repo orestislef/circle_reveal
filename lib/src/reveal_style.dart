@@ -148,6 +148,35 @@ class RevealStyle {
     this.behindScale = 1,
   });
 
+  /// The style for bottom sheets: the dialog style, with the sheet fading in
+  /// where it stands. A sheet is as wide as the screen, so zooming it in
+  /// after the shape has landed reads as the sheet opening a second time.
+  const RevealStyle.sheet({
+    this.duration = const Duration(milliseconds: 550),
+    this.reverseDuration = const Duration(milliseconds: 400),
+    this.curve = Curves.easeOutCubic,
+    this.reverseCurve = Curves.easeInCubic,
+    this.motion = RevealMotion.fly,
+    this.color,
+    this.originColor,
+    this.start = RevealStart.shape,
+    this.originRadius,
+    this.originShape,
+    this.entrance = RevealEntrance.none,
+    this.entranceScale = 0.92,
+    this.entranceOffset = const Offset(0, 48),
+    this.entranceBlur = 12,
+    this.cornerRadius = 28,
+    this.elevation = 0,
+    this.shadowColor = const Color(0xFF000000),
+    this.edgeColor,
+    this.edgeWidth = 2,
+    this.barrierColor = const Color(0x8A000000),
+    this.barrierBlur = 0,
+    this.barrierBlurMode = RevealBlurMode.snapshot,
+    this.behindScale = 1,
+  });
+
   /// The style for menus: a panel next to the origin that the circle opens
   /// quickly, with nothing dimmed behind it.
   const RevealStyle.menu({

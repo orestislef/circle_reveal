@@ -437,7 +437,7 @@ class OptionsTab extends StatelessWidget {
           title: 'Bottom sheet',
           subtitle: 'CircleReveal.sheet, drag it down, type in it',
           leading: (color) => CircleReveal<void>.sheet(
-            style: RevealStyle.dialog(color: Colors.white, originColor: color),
+            style: RevealStyle.sheet(color: Colors.white, originColor: color),
             showDragHandle: true,
             builder: (context) => const _DemoSheet(),
             child: _Dot(Icons.vertical_align_bottom, color),

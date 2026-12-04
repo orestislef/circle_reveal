@@ -848,7 +848,7 @@ Future<T?> showCircleRevealSheet<T extends Object?>(
   BuildContext context, {
   required WidgetBuilder builder,
   RevealOrigin? from,
-  RevealStyle style = const RevealStyle.dialog(),
+  RevealStyle style = const RevealStyle.sheet(),
   RevealBackGesture backGesture = RevealBackGesture.platform,
   RevealHaptic haptic = RevealHaptic.none,
   bool enableDrag = true,

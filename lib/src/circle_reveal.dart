@@ -104,7 +104,7 @@ class CircleReveal<T> extends StatefulWidget {
     required this.builder,
     this.child,
     this.triggerBuilder,
-    this.style = const RevealStyle.dialog(),
+    this.style = const RevealStyle.sheet(),
     this.onBeforeReveal,
     this.onClosed,
     this.revealFromTap = false,
